@@ -1,10 +1,11 @@
 {
   "name": "chess-engine-api",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Self-hosted, chess-api.com compatible Stockfish API (HTTP + WebSocket)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"

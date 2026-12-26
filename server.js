@@ -91,21 +91,28 @@ class Engine {
 	 * @description searches one position
 	 * @param  {[object]}   opts   [{ fen, depth, movetime, variants, searchmoves, skillLevel, elo }]
 	 * @param  {[function]} onInfo [called with every parsed info line]
-	 * @return {[Promise]} { lines: the deepest line per variant, best first, bestmove: the move Stockfish played }
+	 * @return {[Promise]} { lines: the deepest line per variant, best first, bound: the latest line with only a bound score, bestmove: the move Stockfish played }
 	 */
 	search({ fen, depth, movetime, variants, searchmoves, skillLevel, elo }, onInfo) {
 		return new Promise((resolve, reject) => {
 			const lines = {};
+			let bound = null;
 			this.fail = reject;
 			this.onLine = (line) => {
-				if (line.startsWith('info') && line.includes(' pv ') && !line.includes('bound')) {
+				if (line.startsWith('info') && line.includes(' pv ')) {
 					const info = parseInfo(line);
+					if (line.includes('bound')) {
+						bound = info;
+						return;
+					}
 					lines[info.multipv] = info;
+					bound = null; // older than this line
 					onInfo(info);
 				} else if (line.startsWith('bestmove')) {
 					this.onLine = this.fail = null;
 					resolve({
 						lines: Object.values(lines).sort((a, b) => a.multipv - b.multipv),
+						bound,
 						bestmove: line.split(' ')[1], // with a skill level / elo this can be a weaker move than lines[0]
 					});
 				}
@@ -164,15 +171,16 @@ async function analyse(body, onUpdate = () => { }) {
 
 	const engine = await acquire();
 	try {
-		const { lines, bestmove } = await engine.search(opts, (info) => {
+		const { lines, bound, bestmove } = await engine.search(opts, (info) => {
 			try {
 				onUpdate(toResponse(fen, info, 'move'));
 			} catch { } // skip a partial line rather than crash the stream
 		});
 		if (!lines.length || bestmove === '(none)') return { type: 'info', text: 'No legal moves (game over).' };
 		if (opts.variants === 1) {
+			// the time limit can cut a search whose new best move has only a bound score so far;
 			// a weaker pick isn't one of the printed lines, so it has no score of its own
-			const played = lines.find((line) => line.pv[0] === bestmove)
+			const played = [...lines, bound].find((line) => line?.pv[0] === bestmove)
 				?? { depth: lines[0].depth, multipv: 1, cp: null, mate: null, pv: [bestmove] };
 			return toResponse(fen, played, 'bestmove');
 		}
